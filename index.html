@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>SL / TP calculator</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --bg:#0b1a33; --card:#0e2245; --line:#1f3f6b; --in:#071327; --txt:#e8eefc; --mut:#9fb0cf; --y:#ffd400; --red:#ff7a85; --grn:#3fdc8a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.35 "Segoe UI",system-ui,sans-serif; }
+  .wrap { max-width:420px; margin:0 auto; padding:12px; }
+  .head { display:flex; align-items:center; gap:8px; background:#12305c; border:1px solid var(--line); border-radius:10px 10px 0 0; padding:10px 12px; font-weight:700; font-size:16px; }
+  .head span { color:var(--y); }
+  .head .sym { margin-left:auto; background:var(--in); color:var(--y); border:1px solid var(--line); border-radius:6px; padding:3px 8px; font-size:13px; }
+  .box { background:var(--card); border:1px solid var(--line); border-top:0; border-radius:0 0 10px 10px; padding:12px; }
+  .acct { font-size:12.5px; color:var(--mut); margin-bottom:10px; line-height:1.5; }
+  .acct b { color:var(--txt); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px 12px; }
+  label { display:block; font-size:12px; font-weight:700; letter-spacing:.4px; color:var(--mut); text-transform:uppercase; margin-bottom:4px; }
+  input { width:100%; background:var(--in); color:var(--txt); border:1px solid var(--line); border-radius:7px; padding:10px; font-size:17px; outline:none; }
+  input:focus { border-color:var(--y); }
+  input::placeholder { color:#5d6f91; }
+  .hint { font-size:11.5px; color:var(--mut); margin-top:3px; min-height:14px; }
+  .hint.warn { color:var(--y); }
+  .dir { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0 4px; }
+  .dir button { padding:11px; border-radius:8px; border:1px solid var(--line); background:var(--in); color:var(--txt); font:700 15px "Segoe UI",sans-serif; }
+  .dir button.on.buy { background:#0f5132; border-color:var(--grn); }
+  .dir button.on.sell { background:#5c1720; border-color:var(--red); }
+  .note { font-size:12px; color:var(--mut); margin:6px 0 8px; }
+  table { width:100%; border-collapse:collapse; font:13.5px ui-monospace,Consolas,monospace; }
+  th { text-align:right; font:700 13px "Segoe UI",sans-serif; padding:6px 4px; }
+  th.sl { color:var(--red); } th.tp { color:var(--grn); }
+  td { padding:6px 4px; text-align:right; }
+  td:first-child { text-align:left; color:var(--txt); }
+  tr.sep td { border-top:1px solid var(--line); }
+  tr.net td { color:var(--y); font-weight:700; }
+  .sub { width:100%; margin-top:14px; padding:14px; border:0; border-radius:8px; background:var(--y); color:#111; font:800 16px "Segoe UI",sans-serif; }
+  .sub:disabled { opacity:.45; }
+  .foot { font-size:12px; color:var(--mut); margin-top:10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">SL / TP <span>calculator</span><div class="sym" id="sym">–</div></div>
+  <div class="box">
+    <div class="acct" id="acct"></div>
+    <div class="grid">
+      <div><label>Tradovate SL $</label><input id="sl" type="number" inputmode="decimal" min="0" placeholder="none"><div class="hint" id="h-sl"></div></div>
+      <div><label>Tradovate TP $</label><input id="tp" type="number" inputmode="decimal" min="0" placeholder="none"><div class="hint" id="h-tp"></div></div>
+      <div><label>Tradovate qty</label><input id="qty" type="number" inputmode="numeric" min="1" step="1"><div class="hint" id="h-qty"></div></div>
+      <div><label>MT5 lot</label><input id="lot" type="number" inputmode="decimal" min="0.01" step="0.01"><div class="hint" id="h-lot"></div></div>
+    </div>
+    <div class="dir"><button class="buy" id="buy">🟢 BUY</button><button class="sell" id="sell">🔴 SELL</button></div>
+    <div class="note" id="dirnote">Tradovate direction – MT5 does the opposite</div>
+    <table>
+      <tr><th></th><th class="sl">If SL hits</th><th class="tp">If TP hits</th></tr>
+      <tr><td>Pips</td><td id="ps">–</td><td id="pt">–</td></tr>
+      <tr><td>Price</td><td id="xs">–</td><td id="xt">–</td></tr>
+      <tr class="sep"><td>Tradovate</td><td id="ts">–</td><td id="tt">–</td></tr>
+      <tr><td>MT5</td><td id="ms">–</td><td id="mt">–</td></tr>
+      <tr class="sep net"><td>NET</td><td id="ns">–</td><td id="nt">–</td></tr>
+    </table>
+    <button class="sub" id="go" disabled>SUBMIT</button>
+    <div class="foot" id="foot">Before spread and fees</div>
+  </div>
+</div>
+<script>
+  // same numbers as the Tradovate SL/TP calculator
+  const SPEC = { GC:[100,0.1], MGC:[10,0.1], BTC:[5,1], MBT:[0.1,1], NQ:[20,1], MNQ:[2,1] };   // $ per 1.00 price per contract, pip
+  const MT5_PIP = { GC:10, MGC:10, BTC:1, MBT:1, NQ:1, MNQ:1 };
+  const HEDGE = { NQ:20, MNQ:2, GC:1, MGC:0.1, BTC:5, MBT:0.1 };
+  const MT5N = { NQ:'NAS100', MNQ:'NAS100', GC:'XAUUSD', MGC:'XAUUSD', BTC:'BTCUSD', MBT:'BTCUSD' };
+  const P = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+  const tg = window.Telegram && Telegram.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+  const root = SPEC[P.r] ? P.r : 'MNQ', [pv, pip] = SPEC[root], px = parseFloat(P.px) || 0;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s || '?').replace(/[<>&]/g, '');
+  const usd = (n) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  $('sym').textContent = root + ' · ' + MT5N[root];
+  $('acct').innerHTML = '🟦 Tradovate <b>' + esc(P.tvn) + '</b> · equity <b>' + usd(P.tve) + '</b><br>🟩 MT5 <b>' + esc(P.mtn) + '</b> · equity <b>' + usd(P.mte) + '</b>';
+  $('qty').value = P.q || 1; $('lot').value = P.l || (HEDGE[root]).toFixed(2);
+  if (+P.s > 0) $('sl').value = P.s; if (+P.t > 0) $('tp').value = P.t;
+  let dir = 0;
+  const dec = pip < 1 ? 1 : 2;
+  const m = (n) => (n < 0 ? '-$' : '+$') + Math.round(Math.abs(n)).toLocaleString('en-US');
+  function upd() {
+    const qty = Math.max(0, Math.floor(+$('qty').value || 0)), lot = +$('lot').value || 0, sl = +$('sl').value || 0, tp = +$('tp').value || 0;
+    const tvPip = pv * pip * qty, mtPip = MT5_PIP[root] * lot;
+    const full = HEDGE[root] * qty;
+    $('h-lot').textContent = qty ? (Math.abs(lot - full) < 1e-6 ? 'full hedge ✓' : 'full hedge = ' + full.toFixed(2)) : '';
+    $('h-lot').className = 'hint' + (qty && Math.abs(lot - full) >= 1e-6 ? ' warn' : '');
+    $('h-qty').textContent = qty ? '1 pip = $' + tvPip.toFixed(2) + ' TV · $' + mtPip.toFixed(2) + ' MT5' : '';
+    $('h-sl').textContent = sl > 0 ? '' : 'empty = no SL';
+    $('h-tp').textContent = tp > 0 ? '' : 'empty = no TP';
+    const side = (usdv, isTp) => {
+      if (!(usdv > 0) || !(tvPip > 0)) return null;
+      const pips = usdv / tvPip, dist = pips * pip;
+      const price = px && dir ? px + ((dir > 0) === isTp ? dist : -dist) : null;
+      return { pips, price, tv: isTp ? usdv : -usdv, mt: isTp ? -pips * mtPip : pips * mtPip };
+    };
+    const a = side(sl, false), b = side(tp, true);
+    const put = (id, v) => { $(id).textContent = v; };
+    put('ps', a ? (Math.round(a.pips * 10) / 10).toLocaleString('en-US') : '–');
+    put('pt', b ? (Math.round(b.pips * 10) / 10).toLocaleString('en-US') : '–');
+    put('xs', a && a.price ? a.price.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : '–');
+    put('xt', b && b.price ? b.price.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : '–');
+    put('ts', a ? m(a.tv) : '–'); put('tt', b ? m(b.tv) : '–');
+    put('ms', a ? m(a.mt) : '–'); put('mt', b ? m(b.mt) : '–');
+    put('ns', a ? m(a.tv + a.mt) : '–'); put('nt', b ? m(b.tv + b.mt) : '–');
+    $('buy').className = 'buy' + (dir > 0 ? ' on' : ''); $('sell').className = 'sell' + (dir < 0 ? ' on' : '');
+    $('dirnote').textContent = dir ? (dir > 0 ? 'Tradovate BUY ' + qty + ' ' + root + '  ·  MT5 SELL ' + lot.toFixed(2) : 'Tradovate SELL ' + qty + ' ' + root + '  ·  MT5 BUY ' + lot.toFixed(2)) : 'Tradovate direction – MT5 does the opposite';
+    const ok = qty >= 1 && lot > 0 && dir !== 0;
+    $('go').disabled = !ok;
+    $('go').textContent = ok ? 'SUBMIT  –  ' + (dir > 0 ? 'BUY ' : 'SELL ') + qty + ' ' + root : 'SUBMIT (pick BUY or SELL)';
+    $('foot').textContent = 'Before spread and fees' + (px ? ' · price from ' + px.toLocaleString('en-US') : '');
+    return { qty, lot, sl, tp, ok };
+  }
+  ['sl', 'tp', 'qty', 'lot'].forEach((id) => $(id).addEventListener('input', upd));
+  $('buy').onclick = () => { dir = 1; upd(); };
+  $('sell').onclick = () => { dir = -1; upd(); };
+  $('go').onclick = () => {
+    const v = upd();
+    if (!v.ok) return;
+    const data = JSON.stringify({ a: 'open', r: root, q: v.qty, l: +v.lot.toFixed(2), s: v.sl, t: v.tp, d: dir });
+    if (tg && tg.sendData) tg.sendData(data); else alert(data);
+  };
+  upd();
+</script>
+</body>
+</html>
